@@ -183,6 +183,19 @@ export default function EditarCompraView({
     }))
   );
 
+  // ── Estado: items del carrito ─────────────────────────────────────────────
+  const [items, setItems] = useState<EditarCompraItem[]>(() =>
+    (data.items || []).map(it => ({
+      product_id: it.product_id,
+      variant_id: it.variant_id,
+      product_name: it.product_name || 'Producto',
+      variant_info: it.variant_info || '',
+      quantity: Math.max(1, Number(it.quantity) || 1),
+      price: Math.max(0, Number(it.price) || 0),
+      image_url: it.image_url || null,
+    }))
+  );
+
   // ── Helper: buscar producto y variante en el inventario storeProducts ────
   const getProductAndVariantFromStore = useCallback((
     productId?: string,
@@ -269,17 +282,6 @@ export default function EditarCompraView({
     const otherInCart = getInCartQtyForVariant(product, variant, idx);
     return Math.max(it.quantity, (vStock + origQty) - otherInCart);
   }, [items, getProductAndVariantFromStore, getOriginalQtyForVariant, getInCartQtyForVariant]);
-  const [items, setItems] = useState<EditarCompraItem[]>(() =>
-    (data.items || []).map(it => ({
-      product_id: it.product_id,
-      variant_id: it.variant_id,
-      product_name: it.product_name || 'Producto',
-      variant_info: it.variant_info || '',
-      quantity: Math.max(1, Number(it.quantity) || 1),
-      price: Math.max(0, Number(it.price) || 0),
-      image_url: it.image_url || null,
-    }))
-  );
 
   // ── Estado: envío ─────────────────────────────────────────────────────────
   const [shippingType, setShippingType] = useState<'pickup' | 'delivery' | 'national'>(
