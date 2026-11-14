@@ -166,7 +166,109 @@ export default function EditarCompraView({
     }
   };
 
-  // ── Estado: items del carrito ─────────────────────────────────────────────
+  // ── Snapshot de items originales al abrir (para calcular stock real disponible y restaurar) ─
+  const [originalItemsSnapshot] = useState<Array<{
+    productId?: string;
+    variantId?: string;
+    productName?: string;
+    variantInfo?: string;
+    quantity: number;
+  }>>(() =>
+    (data.items || []).map(it => ({
+      productId: it.product_id,
+      variantId: it.variant_id,
+      productName: it.product_name,
+      variantInfo: it.variant_info,
+      quantity: Math.max(1, Number(it.quantity) || 1),
+    }))
+  );
+
+  // ── Helper: buscar producto y variante en el inventario storeProducts ────
+  const getProductAndVariantFromStore = useCallback((
+    productId?: string,
+    variantId?: string,
+    productName?: string,
+    variantInfo?: string
+  ) => {
+    let prod = storeProducts.find((p: any) => String(p.id) === String(productId));
+    if (!prod && productName) {
+      prod = storeProducts.find((p: any) => p.name?.trim().toLowerCase() === productName.trim().toLowerCase());
+    }
+    if (!prod) return { product: null, variant: null };
+
+    let variant = prod.variants?.find((v: any) => String(v.id) === String(variantId));
+    if (!variant && variantInfo) {
+      const infoLower = variantInfo.toLowerCase();
+      variant = prod.variants?.find((v: any) => {
+        const parts = [v.color, v.size, v.attributeValue].filter(Boolean).map((s: any) => String(s).toLowerCase());
+        return parts.some((p: any) => p && infoLower.includes(p));
+      });
+    }
+    if (!variant && prod.variants?.length > 0) {
+      variant = prod.variants[0];
+    }
+    return { product: prod, variant };
+  }, [storeProducts]);
+
+  // ── Helper: cantidad original asignada a esta variante en la venta actual ───
+  const getOriginalQtyForVariant = useCallback((
+    targetProduct: any,
+    targetVariant: any
+  ) => {
+    if (!targetProduct || !targetVariant) return 0;
+    return originalItemsSnapshot.reduce((acc, orig) => {
+      const origMatch = getProductAndVariantFromStore(orig.productId, orig.variantId, orig.productName, orig.variantInfo);
+      if (
+        origMatch.product?.id === targetProduct.id &&
+        origMatch.variant?.id === targetVariant.id
+      ) {
+        return acc + orig.quantity;
+      }
+      return acc;
+    }, 0);
+  }, [originalItemsSnapshot, getProductAndVariantFromStore]);
+
+  // ── Helper: cantidad actualmente en la lista de items para esta variante ────
+  const getInCartQtyForVariant = useCallback((
+    targetProduct: any,
+    targetVariant: any,
+    excludeItemIdx?: number
+  ) => {
+    if (!targetProduct || !targetVariant) return 0;
+    return items.reduce((acc, it, idx) => {
+      if (excludeItemIdx !== undefined && idx === excludeItemIdx) return acc;
+      const match = getProductAndVariantFromStore(it.product_id, it.variant_id, it.product_name, it.variant_info);
+      if (
+        match.product?.id === targetProduct.id &&
+        match.variant?.id === targetVariant.id
+      ) {
+        return acc + it.quantity;
+      }
+      return acc;
+    }, 0);
+  }, [items, getProductAndVariantFromStore]);
+
+  // ── Stock disponible para añadir de una variante dada ─────────────────────
+  const getAvailableToAddForVariant = useCallback((product: any, variant: any) => {
+    if (!product || !variant) return 0;
+    const vStock = Number(variant.stock) || 0;
+    const origQty = getOriginalQtyForVariant(product, variant);
+    const inCart = getInCartQtyForVariant(product, variant);
+    return Math.max(0, (vStock + origQty) - inCart);
+  }, [getOriginalQtyForVariant, getInCartQtyForVariant]);
+
+  // ── Stock máximo permitido para un item de la tabla ───────────────────────
+  const getMaxAllowedForItem = useCallback((idx: number) => {
+    const it = items[idx];
+    if (!it) return 9999;
+    const { product, variant } = getProductAndVariantFromStore(it.product_id, it.variant_id, it.product_name, it.variant_info);
+    if (!product || !variant) return Math.max(1, it.quantity);
+
+    const vStock = Number(variant.stock) || 0;
+    const origQty = getOriginalQtyForVariant(product, variant);
+    const otherInCart = getInCartQtyForVariant(product, variant, idx);
+    return Math.max(it.quantity, (vStock + origQty) - otherInCart);
+  }, [items, getProductAndVariantFromStore, getOriginalQtyForVariant, getInCartQtyForVariant]);
   const [items, setItems] = useState<EditarCompraItem[]>(() =>
     (data.items || []).map(it => ({
       product_id: it.product_id,
@@ -242,8 +344,9 @@ export default function EditarCompraView({
   const handleSelectProduct = (p: any) => {
     setSelectedProduct(p);
     setSelectedVariantIdx(0);
-    setAddQty(1);
     const v = p.variants?.[0] || {};
+    const avail = getAvailableToAddForVariant(p, v);
+    setAddQty(avail > 0 ? 1 : 0);
     setAddPrice(String(getDefaultPrice(p, v)));
   };
 
@@ -251,6 +354,8 @@ export default function EditarCompraView({
     setSelectedVariantIdx(idx);
     if (!selectedProduct) return;
     const v = selectedProduct.variants?.[idx] || {};
+    const avail = getAvailableToAddForVariant(selectedProduct, v);
+    setAddQty(avail > 0 ? 1 : 0);
     setAddPrice(String(getDefaultPrice(selectedProduct, v)));
   };
 
@@ -258,21 +363,48 @@ export default function EditarCompraView({
     if (!selectedProduct) return;
     const p = selectedProduct;
     const v = p.variants?.[selectedVariantIdx] || p.variants?.[0] || {};
-    const qty = Math.max(1, Number(addQty) || 1);
+    const avail = getAvailableToAddForVariant(p, v);
+
+    if (avail <= 0) {
+      showAlert?.(`No hay stock disponible para ${p.name}.`);
+      return;
+    }
+
+    const qty = Math.min(avail, Math.max(1, Number(addQty) || 1));
     const price = Math.max(0, parseFloat(addPrice) || 0);
 
     const parts = [v.color, v.size, v.attributeValue].filter(Boolean);
     const variantLabel = parts.length > 0 ? parts.join(' - ') : (v.description || 'Único / Estándar');
+    const targetVariantId = String(v.id || 'unico');
+    const targetProdId = String(p.id);
 
-    setItems(prev => [...prev, {
-      product_id: String(p.id),
-      variant_id: String(v.id || 'unico'),
-      product_name: p.name,
-      variant_info: variantLabel,
-      image_url: p.imageUrls?.[0] || v.imageUrl || null,
-      quantity: qty,
-      price,
-    }]);
+    setItems(prev => {
+      // Si ya existe la misma variante en la lista, incrementamos su cantidad
+      const existingIdx = prev.findIndex(it => {
+        const match = getProductAndVariantFromStore(it.product_id, it.variant_id, it.product_name, it.variant_info);
+        return match.product?.id === p.id && match.variant?.id === v.id;
+      });
+
+      if (existingIdx !== -1) {
+        const updated = [...prev];
+        updated[existingIdx] = {
+          ...updated[existingIdx],
+          quantity: updated[existingIdx].quantity + qty,
+          price,
+        };
+        return updated;
+      }
+
+      return [...prev, {
+        product_id: targetProdId,
+        variant_id: targetVariantId,
+        product_name: p.name,
+        variant_info: variantLabel,
+        image_url: p.imageUrls?.[0] || v.imageUrl || null,
+        quantity: qty,
+        price,
+      }];
+    });
 
     setSelectedProduct(null);
     setProductSearch('');
@@ -285,17 +417,32 @@ export default function EditarCompraView({
   // Editar items existentes
   // ─────────────────────────────────────────────────────────────────────────
   const handleQtyChange = (idx: number, delta: number) => {
+    const maxLimit = getMaxAllowedForItem(idx);
     setItems(prev => {
+      const target = prev[idx];
+      if (!target) return prev;
+      const newQty = target.quantity + delta;
+      if (delta > 0 && newQty > maxLimit) {
+        showAlert?.(`Stock máximo alcanzado (${maxLimit} unid.) para ${target.product_name}.`);
+        return prev;
+      }
       const updated = [...prev];
-      updated[idx] = { ...updated[idx], quantity: Math.max(1, updated[idx].quantity + delta) };
+      updated[idx] = { ...target, quantity: Math.max(1, Math.min(maxLimit, newQty)) };
       return updated;
     });
   };
 
   const handleQtyDirect = (idx: number, val: string) => {
+    const maxLimit = getMaxAllowedForItem(idx);
+    const parsed = parseInt(val) || 1;
+    const clamped = Math.max(1, Math.min(maxLimit, parsed));
+    if (parsed > maxLimit) {
+      showAlert?.(`Cantidad ajustada al stock máximo disponible (${maxLimit} unid.).`);
+    }
     setItems(prev => {
       const updated = [...prev];
-      updated[idx] = { ...updated[idx], quantity: Math.max(1, parseInt(val) || 1) };
+      if (!updated[idx]) return prev;
+      updated[idx] = { ...updated[idx], quantity: clamped };
       return updated;
     });
   };
@@ -345,7 +492,7 @@ export default function EditarCompraView({
               body: JSON.stringify({ customer_type: clientType, is_wholesale: isWhol, is_special_wholesale: isSpec }),
             }).catch(() => null);
           }
-          // Sync POS store if exists
+          // Sync POS store if exists (and update products stock)
           updateSaleTicketItems(data.reference, items.map(it => ({
             productId: it.product_id,
             variantId: it.variant_id,
@@ -354,7 +501,12 @@ export default function EditarCompraView({
             quantity: it.quantity,
             price: it.price,
             imageUrl: it.image_url ?? undefined,
-          })), { shippingType, shippingCost: effShippingCost, adminNotes: notes });
+          })), {
+            shippingType,
+            shippingCost: effShippingCost,
+            adminNotes: notes,
+            originalItems: originalItemsSnapshot,
+          });
           onSaved({ items, shippingType, shippingCost: effShippingCost, notes, total: newTotal });
         } else {
           const err = await res.json().catch(() => ({}));
@@ -381,7 +533,12 @@ export default function EditarCompraView({
           quantity: it.quantity,
           price: it.price,
           imageUrl: it.image_url ?? undefined,
-        })), { shippingType, shippingCost: effShippingCost, adminNotes: notes });
+        })), {
+          shippingType,
+          shippingCost: effShippingCost,
+          adminNotes: notes,
+          originalItems: originalItemsSnapshot,
+        });
         showAlert?.(`✓ Venta #${data.reference} modificada correctamente.`);
         onSaved({ items, shippingType, shippingCost: effShippingCost, notes, total: newTotal });
       }
@@ -427,6 +584,10 @@ export default function EditarCompraView({
               <span className="font-bold text-gray-900 text-base">{data.reference}</span>
               {sourceLabel}
               {clientTypeBadge}
+              <span className="inline-flex items-center gap-1 font-bold text-xs text-gray-700 bg-gray-100 px-2 py-0.5 rounded-lg border border-gray-200">
+                <span className="material-symbols-outlined text-[13px] text-gray-500">calendar_today</span>
+                {fmtDate(data.fecha)}
+              </span>
             </div>
           </div>
           <button
@@ -451,7 +612,10 @@ export default function EditarCompraView({
               <div>
                 <p className="text-xs text-gray-500 uppercase tracking-wide font-semibold mb-1">Compra</p>
                 <h2 className="text-xl font-bold text-gray-900">{data.reference}</h2>
-                <p className="text-sm text-gray-500 mt-0.5">📅 {fmtDate(data.fecha)}</p>
+                <p className="text-sm font-bold text-gray-800 mt-1 flex items-center gap-1.5">
+                  <span className="material-symbols-outlined text-base text-gray-500">calendar_today</span>
+                  {fmtDate(data.fecha)}
+                </p>
               </div>
               <div className="flex flex-col items-end gap-1.5">
                 {sourceLabel}
@@ -664,77 +828,115 @@ export default function EditarCompraView({
                 )}
 
                 {/* Detalle del producto seleccionado */}
-                {selectedProduct && (
-                  <div className="bg-white rounded-xl border border-blue-300 p-4 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <p className="font-semibold text-gray-800">{selectedProduct.name}</p>
-                      <button onClick={() => setSelectedProduct(null)} className="text-xs text-gray-500 hover:text-gray-800">✕ Cambiar</button>
-                    </div>
+                {selectedProduct && (() => {
+                  const curSelectedVariant = selectedProduct.variants?.[selectedVariantIdx] || selectedProduct.variants?.[0];
+                  const curAvailToAdd = curSelectedVariant
+                    ? getAvailableToAddForVariant(selectedProduct, curSelectedVariant)
+                    : 0;
 
-                    {/* Selector de variante */}
-                    {(selectedProduct.variants || []).length > 0 && (
-                      <div>
-                        <label className="text-xs text-gray-500 font-medium mb-1 block">Variante</label>
-                        <select
-                          value={selectedVariantIdx}
-                          onChange={e => handleVariantChange(Number(e.target.value))}
-                          className="w-full text-sm rounded-xl border border-gray-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-400"
-                        >
-                          {(selectedProduct.variants || []).map((v: any, idx: number) => {
-                            const parts = [v.color, v.size, v.attributeValue].filter(Boolean);
-                            const label = parts.length > 0 ? parts.join(' - ') : (v.description || 'Único / Estándar');
-                            return (
-                              <option key={v.id || idx} value={idx}>
-                                {label} — Stock: {v.stock || 0}
-                              </option>
-                            );
-                          })}
-                        </select>
+                  return (
+                    <div className="bg-white rounded-xl border border-blue-300 p-4 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <p className="font-semibold text-gray-800">{selectedProduct.name}</p>
+                        <button onClick={() => setSelectedProduct(null)} className="text-xs text-gray-500 hover:text-gray-800">✕ Cambiar</button>
                       </div>
-                    )}
 
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="text-xs text-gray-500 font-medium mb-1 block">Cantidad</label>
-                        <div className="flex items-center gap-2">
-                          <button onClick={() => setAddQty(q => Math.max(1, q - 1))} className="w-8 h-8 rounded-lg border border-gray-300 flex items-center justify-center text-gray-700 hover:bg-gray-100 font-bold">-</button>
+                      {/* Selector de variante */}
+                      {(selectedProduct.variants || []).length > 0 && (
+                        <div>
+                          <label className="text-xs text-gray-500 font-medium mb-1 block">Variante</label>
+                          <select
+                            value={selectedVariantIdx}
+                            onChange={e => handleVariantChange(Number(e.target.value))}
+                            className="w-full text-sm rounded-xl border border-gray-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-400"
+                          >
+                            {(selectedProduct.variants || []).map((v: any, idx: number) => {
+                              const parts = [v.color, v.size, v.attributeValue].filter(Boolean);
+                              const label = parts.length > 0 ? parts.join(' - ') : (v.description || 'Único / Estándar');
+                              const vAvail = getAvailableToAddForVariant(selectedProduct, v);
+                              return (
+                                <option key={v.id || idx} value={idx}>
+                                  {label} — Stock disponible: {vAvail}
+                                </option>
+                              );
+                            })}
+                          </select>
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <div className="flex items-center justify-between mb-1">
+                            <label className="text-xs text-gray-500 font-medium">Cantidad</label>
+                            <span className={`text-[11px] font-semibold ${curAvailToAdd > 0 ? 'text-gray-600' : 'text-red-500'}`}>
+                              {curAvailToAdd > 0 ? `Máx: ${curAvailToAdd}` : 'Sin stock'}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              onClick={() => setAddQty(q => Math.max(1, q - 1))}
+                              disabled={addQty <= 1 || curAvailToAdd <= 0}
+                              className="w-8 h-8 rounded-lg border border-gray-300 flex items-center justify-center text-gray-700 hover:bg-gray-100 font-bold disabled:opacity-40 disabled:cursor-not-allowed"
+                            >
+                              -
+                            </button>
+                            <input
+                              type="number"
+                              min={curAvailToAdd > 0 ? 1 : 0}
+                              max={curAvailToAdd}
+                              value={addQty}
+                              onChange={e => {
+                                const val = parseInt(e.target.value) || 0;
+                                setAddQty(Math.min(curAvailToAdd, Math.max(curAvailToAdd > 0 ? 1 : 0, val)));
+                              }}
+                              disabled={curAvailToAdd <= 0}
+                              className="w-16 text-center text-sm rounded-xl border border-gray-300 px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:bg-gray-100 disabled:text-gray-400 font-semibold"
+                            />
+                            <button
+                              onClick={() => setAddQty(q => Math.min(curAvailToAdd, q + 1))}
+                              disabled={addQty >= curAvailToAdd || curAvailToAdd <= 0}
+                              className="w-8 h-8 rounded-lg border border-gray-300 flex items-center justify-center text-gray-700 hover:bg-gray-100 font-bold disabled:opacity-40 disabled:cursor-not-allowed"
+                            >
+                              +
+                            </button>
+                          </div>
+                          {curAvailToAdd <= 0 && (
+                            <p className="text-[11px] text-red-500 font-medium mt-1">⚠️ No hay stock disponible.</p>
+                          )}
+                        </div>
+                        <div>
+                          <label className="text-xs text-gray-500 font-medium mb-1 block">
+                            Precio Unitario ($) {!canEditPrices && <span className="text-gray-400">(fijo)</span>}
+                          </label>
                           <input
                             type="number"
-                            min="1"
-                            value={addQty}
-                            onChange={e => setAddQty(Math.max(1, parseInt(e.target.value) || 1))}
-                            className="w-16 text-center text-sm rounded-xl border border-gray-300 px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-400"
+                            min="0"
+                            value={addPrice}
+                            onChange={e => canEditPrices && setAddPrice(e.target.value)}
+                            disabled={!canEditPrices}
+                            className={`w-full text-sm rounded-xl border px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-400 ${
+                              canEditPrices
+                                ? 'border-amber-300 bg-amber-50 text-amber-900 font-semibold'
+                                : 'border-gray-200 bg-gray-50 text-gray-700'
+                            } ${!canEditPrices ? 'cursor-not-allowed' : ''}`}
                           />
-                          <button onClick={() => setAddQty(q => q + 1)} className="w-8 h-8 rounded-lg border border-gray-300 flex items-center justify-center text-gray-700 hover:bg-gray-100 font-bold">+</button>
                         </div>
                       </div>
-                      <div>
-                        <label className="text-xs text-gray-500 font-medium mb-1 block">
-                          Precio Unitario ($) {!canEditPrices && <span className="text-gray-400">(fijo)</span>}
-                        </label>
-                        <input
-                          type="number"
-                          min="0"
-                          value={addPrice}
-                          onChange={e => canEditPrices && setAddPrice(e.target.value)}
-                          disabled={!canEditPrices}
-                          className={`w-full text-sm rounded-xl border px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-400 ${
-                            canEditPrices
-                              ? 'border-amber-300 bg-amber-50 text-amber-900 font-semibold'
-                              : 'border-gray-200 bg-gray-50 text-gray-700'
-                          } ${!canEditPrices ? 'cursor-not-allowed' : ''}`}
-                        />
-                      </div>
-                    </div>
 
-                    <button
-                      onClick={handleAddProduct}
-                      className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-sm transition-all"
-                    >
-                      🛒 Añadir al Carrito
-                    </button>
-                  </div>
-                )}
+                      <button
+                        onClick={handleAddProduct}
+                        disabled={curAvailToAdd <= 0}
+                        className={`w-full py-2.5 rounded-xl font-semibold text-sm shadow-sm transition-all ${
+                          curAvailToAdd > 0
+                            ? 'bg-blue-600 hover:bg-blue-700 text-white'
+                            : 'bg-gray-200 text-gray-400 cursor-not-allowed'
+                        }`}
+                      >
+                        {curAvailToAdd > 0 ? '🛒 Añadir al Carrito' : '⚠️ Sin Stock Disponible'}
+                      </button>
+                    </div>
+                  );
+                })()}
               </div>
             )}
 
@@ -762,23 +964,42 @@ export default function EditarCompraView({
                     </div>
 
                     {/* Cantidad */}
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        onClick={() => handleQtyChange(idx, -1)}
-                        className="w-7 h-7 rounded-lg border border-gray-300 flex items-center justify-center text-sm text-gray-700 hover:bg-gray-100 font-bold"
-                      >-</button>
-                      <input
-                        type="number"
-                        min="1"
-                        value={it.quantity}
-                        onChange={e => handleQtyDirect(idx, e.target.value)}
-                        className="w-12 text-center text-sm rounded-lg border border-gray-300 px-1 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-400"
-                      />
-                      <button
-                        onClick={() => handleQtyChange(idx, 1)}
-                        className="w-7 h-7 rounded-lg border border-gray-300 flex items-center justify-center text-sm text-gray-700 hover:bg-gray-100 font-bold"
-                      >+</button>
-                    </div>
+                    {(() => {
+                      const maxForItem = getMaxAllowedForItem(idx);
+                      const isAtMax = it.quantity >= maxForItem;
+                      return (
+                        <div className="flex flex-col items-center gap-0.5 shrink-0">
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              onClick={() => handleQtyChange(idx, -1)}
+                              disabled={it.quantity <= 1}
+                              className="w-7 h-7 rounded-lg border border-gray-300 flex items-center justify-center text-sm text-gray-700 hover:bg-gray-100 font-bold disabled:opacity-40 disabled:cursor-not-allowed"
+                            >-</button>
+                            <input
+                              type="number"
+                              min="1"
+                              max={maxForItem}
+                              value={it.quantity}
+                              onChange={e => handleQtyDirect(idx, e.target.value)}
+                              className="w-12 text-center text-sm rounded-lg border border-gray-300 px-1 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-400 font-semibold"
+                            />
+                            <button
+                              onClick={() => handleQtyChange(idx, 1)}
+                              disabled={isAtMax}
+                              className={`w-7 h-7 rounded-lg border flex items-center justify-center text-sm font-bold transition-all ${
+                                isAtMax
+                                  ? 'border-gray-200 text-gray-300 cursor-not-allowed bg-gray-50'
+                                  : 'border-gray-300 text-gray-700 hover:bg-gray-100'
+                              }`}
+                              title={isAtMax ? `Stock máximo disponible alcanzado (${maxForItem})` : 'Aumentar cantidad'}
+                            >+</button>
+                          </div>
+                          <span className="text-[10px] text-gray-400 font-medium">
+                            Máx: {maxForItem}
+                          </span>
+                        </div>
+                      );
+                    })()}
 
                     {/* Precio unitario */}
                     <div className="shrink-0 w-28">

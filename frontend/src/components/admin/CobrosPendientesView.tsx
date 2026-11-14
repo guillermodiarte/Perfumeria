@@ -221,11 +221,16 @@ export default function CobrosPendientesView({ apiKey, showAlert, currentAdminRo
 
   const posDebts: PendingDebtRecord[] = Array.from(posTicketsMap.values()).filter(r => r.pendingAmount > 0);
 
-  // 2. Procesar deudas Web (Backend)
+  // 2. Procesar deudas Web (Backend) - Solo pedidos aceptados / aprobados
   const webDebts: PendingDebtRecord[] = webOrders
     .filter(o => {
       const s = (o.status || '').toLowerCase();
+      // Un pedido web solo debe figurar en cobros pendientes tras haber sido aprobado / aceptado
+      const isAccepted = s.includes('aprob') || s.includes('pagad') || s.includes('acept');
+      if (!isAccepted) return false;
+      if (s.includes('revis') || s.includes('pendien')) return false;
       if (s.includes('rechaz') || s.includes('cancel')) return false;
+
       const tot = parseFloat(o.total || 0);
       const paid = parseFloat(o.paid_amount || 0);
       const rem = Math.max(0, tot - paid);
@@ -863,7 +868,11 @@ export default function CobrosPendientesView({ apiKey, showAlert, currentAdminRo
                         )}
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400 mt-1">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-slate-500 dark:text-slate-400 mt-1.5">
+                        <span className="inline-flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-700/60 px-2.5 py-0.5 rounded-lg border border-slate-200 dark:border-slate-600 shadow-xs">
+                          <span className="material-symbols-outlined text-[13px] text-slate-500 dark:text-slate-400">calendar_today</span>
+                          <span>{formatDate(d.date)}</span>
+                        </span>
                         <span>Tel: <strong className="text-slate-700 dark:text-slate-300">{d.clientPhone}</strong></span>
                         {d.installmentsCount > 1 && (
                           <span className="text-indigo-600 dark:text-indigo-400 font-bold bg-indigo-50 dark:bg-indigo-950/40 px-2 py-0.5 rounded-lg text-[11px]">
@@ -1246,7 +1255,8 @@ export default function CobrosPendientesView({ apiKey, showAlert, currentAdminRo
                     ⏳ Deuda pendiente
                   </span>
                 </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                <p className="text-xs font-bold text-slate-800 dark:text-slate-100 mt-1 flex items-center gap-1.5">
+                  <span className="material-symbols-outlined text-sm text-slate-500 dark:text-slate-400">calendar_today</span>
                   {formatDate(selectedDetailRecord.date)}
                 </p>
               </div>

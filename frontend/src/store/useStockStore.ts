@@ -636,6 +636,13 @@ export interface StockFlowState {
       shippingType?: string;
       shippingCost?: number;
       adminNotes?: string;
+      originalItems?: Array<{
+        productId?: string;
+        variantId?: string;
+        productName?: string;
+        variantInfo?: string;
+        quantity: number;
+      }>;
     }
   ) => void;
 
@@ -1819,7 +1826,68 @@ export const useStockFlowStore = create<StockFlowState>()(
           let updatedProducts = JSON.parse(JSON.stringify(state.products)) as Product[];
           const salesForTicket = state.sales.filter(s => s.ticketId === ticketId || s.id === ticketId);
 
-          if (salesForTicket.length === 0) return {};
+          if (salesForTicket.length === 0) {
+            // Si la venta no está en state.sales (por ej. pedidos web o tickets externos),
+            // actualizamos el stock de los productos si se proporcionaron items originales y nuevos items.
+            if (options?.originalItems && Array.isArray(options.originalItems)) {
+              // 1. Restaurar stock de los items que tenía antes
+              options.originalItems.forEach(orig => {
+                let pIdx = -1;
+                if (orig.productId) {
+                  pIdx = updatedProducts.findIndex(p => p.id === orig.productId);
+                }
+                if (pIdx === -1 && orig.productName) {
+                  pIdx = updatedProducts.findIndex(p => p.name.trim().toLowerCase() === orig.productName!.trim().toLowerCase());
+                }
+                if (pIdx !== -1) {
+                  const prod = updatedProducts[pIdx];
+                  let vIdx = -1;
+                  if (orig.variantId) vIdx = prod.variants.findIndex(v => v.id === orig.variantId);
+                  if (vIdx === -1 && orig.variantInfo) {
+                    const info = orig.variantInfo.toLowerCase();
+                    vIdx = prod.variants.findIndex(v =>
+                      (v.size && info.includes(v.size.toLowerCase())) ||
+                      (v.color && info.includes(v.color.toLowerCase()))
+                    );
+                  }
+                  if (vIdx === -1 && prod.variants.length > 0) vIdx = 0;
+                  if (vIdx !== -1) {
+                    prod.variants[vIdx].stock = (Number(prod.variants[vIdx].stock) || 0) + (Number(orig.quantity) || 1);
+                  }
+                }
+              });
+
+              // 2. Descontar stock para los nuevos items
+              newItems.forEach(item => {
+                let pIdx = -1;
+                if (item.productId) {
+                  pIdx = updatedProducts.findIndex(p => p.id === item.productId);
+                }
+                if (pIdx === -1 && item.productName) {
+                  pIdx = updatedProducts.findIndex(p => p.name.trim().toLowerCase() === item.productName.trim().toLowerCase());
+                }
+                if (pIdx !== -1) {
+                  const prod = updatedProducts[pIdx];
+                  let vIdx = -1;
+                  if (item.variantId) vIdx = prod.variants.findIndex(v => v.id === item.variantId);
+                  if (vIdx === -1 && item.variantInfo) {
+                    const info = item.variantInfo.toLowerCase();
+                    vIdx = prod.variants.findIndex(v =>
+                      (v.size && info.includes(v.size.toLowerCase())) ||
+                      (v.color && info.includes(v.color.toLowerCase()))
+                    );
+                  }
+                  if (vIdx === -1 && prod.variants.length > 0) vIdx = 0;
+                  if (vIdx !== -1) {
+                    prod.variants[vIdx].stock = Math.max(0, (Number(prod.variants[vIdx].stock) || 0) - (Number(item.quantity) || 1));
+                  }
+                }
+              });
+
+              return { products: updatedProducts };
+            }
+            return {};
+          }
 
           const firstSale = salesForTicket[0];
           const clientName = firstSale.clientName || 'Consumidor Final';
@@ -2150,17 +2218,10 @@ export const useStockFlowStore = create<StockFlowState>()(
               }
             }
             
-            if(data.purchasePrice !== undefined) {
-               newPurchases = newPurchases.map(p => 
-                  p.productId === productId ? { ...p, unitPurchasePrice: data.purchasePrice!, totalCost: p.quantity * data.purchasePrice! } : p
-               );
-            }
-            
-            if(data.salePrice !== undefined) {
-               newSales = newSales.map(s => 
-                  s.productId === productId ? { ...s, unitSalePrice: data.salePrice!, revenue: s.quantity * data.salePrice! } : s
-               );
-            }
+            // ⚠️ IMPORTANTE: NO actualizamos las ventas históricas con el nuevo precio.
+            // Las ventas ya realizadas tienen su precio unitario fijo al momento de la venta.
+            // Solo actualizamos el nombre del producto en purchases/sales si cambió (ya hecho arriba),
+            // pero JAMÁS el precio unitario registrado.
 
             return { products: newProducts, purchases: newPurchases, sales: newSales };
          });

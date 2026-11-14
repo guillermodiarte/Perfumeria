@@ -21,12 +21,27 @@ fi
 # Inicializar base de datos si no existe en el volumen persistente /app/data/dev.db
 if [ ! -f "/app/data/dev.db" ]; then
   if [ -f "/app/prisma/dev.db" ]; then
-    echo "Copiando base de datos inicial con provincias, ciudades y admins a /app/data/dev.db..."
+    echo "Copiando base de datos inicial (estructura + admins) a /app/data/dev.db..."
     cp "/app/prisma/dev.db" "/app/data/dev.db"
+    # ─────────────────────────────────────────────────────────────────────────
+    # MUY IMPORTANTE: borrar catalog_store_data de la db recién copiada.
+    # Este registro contiene los productos, precios y ventas que estaban en la
+    # máquina del desarrollador al momento del commit.
+    # En producción, el catálogo de precios/ventas SOLO debe venir del
+    # localStorage del navegador del admin, que luego se sincroniza via
+    # POST /api/store/sync. Si no borramos este registro, los precios del
+    # entorno de desarrollo pisan los de producción cada vez que se redeploya
+    # con una db vacía (volumen nuevo o reiniciado).
+    # ─────────────────────────────────────────────────────────────────────────
+    echo "Limpiando catalog_store_data de desarrollo del volumen nuevo de producción..."
+    sqlite3 /app/data/dev.db "DELETE FROM site_settings WHERE key = 'catalog_store_data';" 2>/dev/null || true
+    echo "✅ catalog_store_data limpiado. Los precios se cargarán desde el navegador del admin al iniciar sesión."
   else
     echo "Creando base de datos nueva en /app/data/dev.db..."
     touch "/app/data/dev.db"
   fi
+else
+  echo "✅ Base de datos de producción existente detectada en /app/data/dev.db — no se sobreescribe."
 fi
 
 # Mantener sincronizado prisma/dev.db con data/dev.db mediante symlink si es necesario

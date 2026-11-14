@@ -8,6 +8,8 @@
     "start": "npm --prefix frontend run start",
     "prisma:generate": "npm --prefix frontend run postinstall",
     "prisma:studio": "cd frontend && npx prisma studio",
-    "lint": "npm --prefix frontend run lint"
+    "lint": "npm --prefix frontend run lint",
+    "prepare-deploy": "node scripts/prepare-deploy.mjs",
+    "prepare": "git config core.hooksPath .githooks || true"
   }
 }

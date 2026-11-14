@@ -982,7 +982,11 @@ export default function PedidosWebView({ apiKey, showAlert, currentAdminRole }: 
                         )}
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400 mt-1.5">
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-500 dark:text-slate-400 mt-1.5">
+                        <span className="inline-flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-700/60 px-2.5 py-0.5 rounded-lg border border-slate-200 dark:border-slate-600 shadow-xs">
+                          <span className="material-symbols-outlined text-[13px] text-slate-500 dark:text-slate-400">calendar_today</span>
+                          <span>{dateStr}</span>
+                        </span>
                         <span className="font-bold text-slate-700 dark:text-slate-200">
                           {order.customer?.name || 'Cliente'}
                         </span>
@@ -996,7 +1000,6 @@ export default function PedidosWebView({ apiKey, showAlert, currentAdminRole }: 
                           </span>
                         ) : null}
                         <span>Tel: {order.customer?.phone || 'S/D'}</span>
-                        <span>{dateStr}</span>
                         <span>{order.items?.length || 0} productos</span>
                       </div>
 
@@ -1219,7 +1222,13 @@ export default function PedidosWebView({ apiKey, showAlert, currentAdminRole }: 
                       )}
                     </div>
                     <p className="font-bold text-slate-800 dark:text-white text-sm">{orderToApprove.customer?.name}</p>
-                    <p className="text-slate-500">{orderToApprove.customer?.phone} · {orderToApprove.customer?.email}</p>
+                    <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                      <p className="text-slate-500">{orderToApprove.customer?.phone} · {orderToApprove.customer?.email}</p>
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-700/60 px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-600">
+                        <span className="material-symbols-outlined text-[13px] text-slate-400">calendar_today</span>
+                        {new Date(orderToApprove.created_at).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                    </div>
                   </div>
                   <div className="text-right">
                     <p className="text-slate-400 mb-0.5">Entrega</p>
@@ -1759,7 +1768,13 @@ export default function PedidosWebView({ apiKey, showAlert, currentAdminRole }: 
                     </span>
                   ) : null}
                 </div>
-                <p className="text-xs text-slate-500">{orderDetail.customer?.name} ({orderDetail.customer?.phone})</p>
+                <div className="flex flex-wrap items-center gap-2 mt-1">
+                  <p className="text-xs text-slate-500">{orderDetail.customer?.name} ({orderDetail.customer?.phone})</p>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-700/60 px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-600">
+                    <span className="material-symbols-outlined text-[13px] text-slate-500 dark:text-slate-400">calendar_today</span>
+                    {new Date(orderDetail.created_at).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                </div>
               </div>
               <div className="flex items-center gap-2">
                 {canManagePayments && (

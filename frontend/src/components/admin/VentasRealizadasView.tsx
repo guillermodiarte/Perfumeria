@@ -641,12 +641,15 @@ export default function VentasRealizadasView({ apiKey, showAlert, currentAdminRo
                   )}
                 </div>
 
-                <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 flex flex-wrap items-center gap-3">
+                <div className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                  <span className="inline-flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-700/60 px-2.5 py-0.5 rounded-lg border border-slate-200 dark:border-slate-600 shadow-xs">
+                    <span className="material-symbols-outlined text-[13px] text-slate-500 dark:text-slate-400">calendar_today</span>
+                    <span>{formatDate(sale.date)}</span>
+                  </span>
                   <span className="font-semibold text-slate-700 dark:text-slate-200">{sale.clientName}</span>
                   {sale.clientPhone && sale.clientPhone !== 'S/D' && (
                     <span>• Tel: {sale.clientPhone}</span>
                   )}
-                  <span>• {formatDate(sale.date)}</span>
                 </div>
 
                 {/* Items summary */}
@@ -741,7 +744,8 @@ export default function VentasRealizadasView({ apiKey, showAlert, currentAdminRo
                     {selectedSaleDetail.channel === 'mostrador' ? 'Mostrador' : 'Online Web'}
                   </span>
                 </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                <p className="text-xs font-bold text-slate-800 dark:text-slate-100 mt-1 flex items-center gap-1.5">
+                  <span className="material-symbols-outlined text-sm text-slate-500 dark:text-slate-400">calendar_today</span>
                   {formatDate(selectedSaleDetail.date)}
                 </p>
               </div>
