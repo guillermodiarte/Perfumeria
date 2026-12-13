@@ -450,7 +450,7 @@ export default function ConfiguracionView({ isSuperAdmin = false, apiKey, showAl
         await fetch('/api/store/sync', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(json),
+          body: JSON.stringify({ ...json, forceOverwrite: true }),
         }).catch(err => console.error('Error sincronizando JSON a DB:', err));
 
         showModal('Catálogo Restaurado', 'Catálogo, categorías y finanzas restaurados exitosamente.', 'success');

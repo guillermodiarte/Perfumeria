@@ -687,6 +687,10 @@ export interface StockFlowState {
   getNextInvoiceNumber: (ticketId?: string) => string;
   updateInvoiceSettings: (settings: Partial<InvoiceSettings>) => void;
 
+  serverUpdatedAt?: string | null;
+  lastExplicitDeleteAt?: number | null;
+  setServerUpdatedAt: (updatedAt: string) => void;
+
   importData: (data: any) => void;
 }
 
@@ -945,6 +949,10 @@ export const useStockFlowStore = create<StockFlowState>()(
       variantGroupsConfig: DEFAULT_VARIANT_GROUPS,
       perfumeTypesConfig: DEFAULT_PERFUME_TYPES,
       invoiceSettings: DEFAULT_INVOICE_SETTINGS,
+      serverUpdatedAt: null,
+      lastExplicitDeleteAt: null,
+
+      setServerUpdatedAt: (updatedAt) => set({ serverUpdatedAt: updatedAt }),
 
       setGlobalMarkup: (prc) => set({ globalMarkupPrc: prc }),
       setWholesaleConfig: (cfg) => set({ wholesaleConfig: cfg }),
@@ -2128,6 +2136,7 @@ export const useStockFlowStore = create<StockFlowState>()(
       deleteProduct: (productId) => {
         set((state) => ({
           products: state.products.filter(p => p.id !== productId),
+          lastExplicitDeleteAt: Date.now(),
           // Conservar compras y ventas en el historial: el costo de compra permanece como gasto/pérdida contable
         }));
       },
@@ -2479,7 +2488,8 @@ export const useStockFlowStore = create<StockFlowState>()(
               invoiceSettings: data.invoiceSettings ? { ...DEFAULT_INVOICE_SETTINGS, ...data.invoiceSettings } : state.invoiceSettings,
               products: sanitizedProducts,
               purchases: data.purchases ?? state.purchases,
-              sales: data.sales ?? state.sales
+              sales: data.sales ?? state.sales,
+              serverUpdatedAt: data.updatedAt ?? state.serverUpdatedAt ?? null,
             };
           });
       },

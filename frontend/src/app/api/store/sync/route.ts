@@ -46,6 +46,80 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Payload inválido' }, { status: 400 });
     }
 
+    const incomingProducts = Array.isArray(body.products) ? body.products : [];
+    const forceOverwrite = body.forceOverwrite === true;
+    const allowProductDeletion = body.allowProductDeletion === true;
+    const baseUpdatedAt = typeof body.baseUpdatedAt === 'string' ? body.baseUpdatedAt : null;
+
+    // Verificar estado actual en la BD para evitar sobrescritura accidental con datos viejos o vacíos
+    const existingSetting = await prisma.siteSetting.findUnique({
+      where: { key: 'catalog_store_data' },
+    });
+
+    let existingData: any = null;
+    if (existingSetting?.value) {
+      try {
+        existingData = typeof existingSetting.value === 'string'
+          ? JSON.parse(existingSetting.value)
+          : existingSetting.value;
+      } catch {
+        existingData = null;
+      }
+    }
+
+    const existingProducts: any[] = Array.isArray(existingData?.products) ? existingData.products : [];
+    const existingUpdatedAt: string | null = existingData?.updatedAt || null;
+
+    if (!forceOverwrite && existingProducts.length > 0) {
+      // 1. Nunca permitir vaciar todo el catálogo sin forceOverwrite
+      if (incomingProducts.length === 0) {
+        console.warn(`[POST /api/store/sync] BLOQUEADO intento de vaciar catálogo (${existingProducts.length} -> 0 productos).`);
+        return NextResponse.json(
+          {
+            error: 'conflict',
+            message: 'Se bloqueó la sincronización porque intentaba vaciar todo el catálogo.',
+            serverUpdatedAt: existingUpdatedAt,
+          },
+          { status: 409 }
+        );
+      }
+
+      // 2. Detectar si desaparecerían productos que existen en la BD
+      const incomingIds = new Set(incomingProducts.map((p: any) => String(p?.id || '')));
+      const missingProducts = existingProducts.filter((p: any) => p?.id && !incomingIds.has(String(p.id)));
+
+      if (missingProducts.length > 0) {
+        const isStaleVersion = Boolean(baseUpdatedAt && existingUpdatedAt && baseUpdatedAt !== existingUpdatedAt);
+
+        if (isStaleVersion || !allowProductDeletion) {
+          console.warn(
+            `[POST /api/store/sync] BLOQUEADO por pérdida de ${missingProducts.length} producto(s) ` +
+            `(existing: ${existingProducts.length}, incoming: ${incomingProducts.length}, ` +
+            `isStale: ${isStaleVersion}, allowDeletion: ${allowProductDeletion}).`
+          );
+          return NextResponse.json(
+            {
+              error: 'conflict',
+              message: 'Tu sesión tenía datos desactualizados. Se recargará la última versión del servidor para proteger tus productos.',
+              serverUpdatedAt: existingUpdatedAt,
+              missingCount: missingProducts.length,
+            },
+            { status: 409 }
+          );
+        }
+      }
+    }
+
+    if (existingProducts.length !== incomingProducts.length) {
+      console.log(
+        `[POST /api/store/sync] Cambio en cantidad de productos: ${existingProducts.length} -> ${incomingProducts.length}` +
+        (allowProductDeletion ? ' (eliminación explícita)' : '') +
+        (forceOverwrite ? ' (restauración/overwrite)' : '')
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+
     // Preservar y enriquecer campos extendidos de compras (moneda original, tasa de cambio, costo original)
     let processedPurchases = body.purchases || [];
     if (Array.isArray(processedPurchases) && processedPurchases.length > 0) {
@@ -89,7 +163,7 @@ export async function POST(req: NextRequest) {
         discountPercentage: body.wholesaleConfig.discountPercentage ?? 15,
         enabled: body.wholesaleConfig.enabled !== false,
       } : { minQuantity: 3, discountPercentage: 15, enabled: true },
-      updatedAt: new Date().toISOString(),
+      updatedAt: nowIso,
     });
 
     await prisma.siteSetting.upsert({
@@ -119,7 +193,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       message: 'Catálogo y datos sincronizados correctamente en la base de datos.',
-      updatedAt: new Date().toISOString(),
+      updatedAt: nowIso,
     });
   } catch (error: any) {
     if (error.code === 'ECONNRESET' || error.message === 'aborted' || error.name === 'AbortError') {
