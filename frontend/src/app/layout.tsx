@@ -1,5 +1,4 @@
 import type { Metadata } from 'next'
-import { Inter } from 'next/font/google'
 import './globals.css'
 import AuthModal from '@/components/auth/AuthModal'
 import CompleteProfileModal from '@/components/auth/CompleteProfileModal'
@@ -12,13 +11,6 @@ import NextAuthProvider from '@/components/auth/NextAuthProvider'
 import PWARegistrar from '@/components/pwa/PWARegistrar'
 import PWAManifestLink from '@/components/pwa/PWAManifestLink'
 import { prisma } from '@/lib/prisma'
-
-const inter = Inter({
-  subsets: ['latin'],
-  display: 'swap',
-  variable: '--font-inter',
-  weight: ['300', '400', '500', '600', '700', '800', '900']
-})
 
 export async function generateMetadata(): Promise<Metadata> {
   let headerSettings: any = {};
@@ -100,7 +92,7 @@ export default async function RootLayout({
   } catch {}
 
   return (
-    <html lang="es" className={`${inter.variable}`}>
+    <html lang="es">
       <head>
         <link rel="icon" href={faviconUrl} />
         <link rel="apple-touch-icon" href={faviconUrl} />
@@ -111,7 +103,10 @@ export default async function RootLayout({
         <meta name="apple-mobile-web-app-title" content="Ciara Bonita" />
         <meta name="theme-color" content="#1a1a2e" />
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-        {/* Usamos el CDN para material symbols ya que es lo más directo basado en el HTML */}
+        {/* Google Fonts: Inter + Material Symbols (evita fallos de next/font en build Docker) */}
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet" />
         <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL,GRAD,opsz@100..700,0..1,-50..200,24&display=swap" rel="stylesheet" />
       </head>
       {/* 
