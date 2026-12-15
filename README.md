@@ -149,7 +149,7 @@ Puedes ejecutar este proyecto en tu entorno de desarrollo en menos de 3 minutos:
    - **Panel de Administración:** [http://localhost:3000/admin](http://localhost:3000/admin)
 
 > 💡 **Credencial de Acceso para Demostración:**
-> - **Clave de Super Admin:** `Gad33224122`
+> - **Clave de Super Admin:** `Admin123`
 
 ---
 
